@@ -31,6 +31,7 @@ import de.oliver.fancynpcs.api.NpcData;
 import de.oliver.fancynpcs.api.NpcManager;
 import de.oliver.fancynpcs.api.actions.types.*;
 import de.oliver.fancynpcs.api.skins.SkinData;
+import de.oliver.fancynpcs.api.skins.SkinLoadException;
 import de.oliver.fancynpcs.api.skins.SkinManager;
 import de.oliver.fancynpcs.commands.lampCommands.LampCommandManager;
 import de.oliver.fancynpcs.commands.oldCommands.CloudCommandManager;
@@ -101,6 +102,17 @@ public class FancyNpcs extends JavaPlugin implements FancyNpcsPlugin {
     private VisibilityTracker visibilityTracker;
     private boolean usingPlotSquared;
 
+    /** One log file per day: only the last 30 days are kept. */
+    private static void deleteOldLogs(File directory) {
+        File[] old = directory.listFiles((dir, name) -> name.matches("FN-logs-\\d{4}-\\d{2}-\\d{2}\\.txt"));
+        long limit = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000;
+        for (File file : old == null ? new File[0] : old) {
+            if (file.lastModified() < limit) {
+                file.delete();
+            }
+        }
+    }
+
     public FancyNpcs() {
         instance = this;
 
@@ -115,6 +127,7 @@ public class FancyNpcs extends JavaPlugin implements FancyNpcsPlugin {
                 e.printStackTrace();
             }
         }
+        deleteOldLogs(logsFile.getParentFile());
         JsonAppender jsonAppender = new JsonAppender(false, false, true, logsFile.getPath());
         this.fancyLogger = new ExtendedFancyLogger(
                 "FancyNpcs",
@@ -310,10 +323,19 @@ public class FancyNpcs extends JavaPlugin implements FancyNpcsPlugin {
                     if (npc.getData().getSkinData() != null) {
                         final String skinID = npc.getData().getSkinData().getIdentifier();
                         if (!skinID.isEmpty() && SkinUtils.isPlaceholder(skinID)) {
-                            final SkinData skinData = skinManager.getByIdentifier(skinID, npc.getData().getSkinData().getVariant());
+                            SkinData skinData;
+                            try {
+                                skinData = skinManager.getByIdentifier(skinID, npc.getData().getSkinData().getVariant());
+                            } catch (final SkinLoadException e) {
+                                // Nobody in this place yet, or a name without a skin: default skin, asked again next time
+                                skinData = new SkinData(skinID, npc.getData().getSkinData().getVariant());
+                            }
                             skinData.setIdentifier(skinID);
-                            npc.getData().setSkinData(skinData);
-                            shouldUpdate = true;
+                            // Same skin: nothing to respawn for the players around
+                            if (!skinData.equals(npc.getData().getSkinData())) {
+                                npc.getData().setSkinData(skinData);
+                                shouldUpdate = true;
+                            }
                         }
                     }
 

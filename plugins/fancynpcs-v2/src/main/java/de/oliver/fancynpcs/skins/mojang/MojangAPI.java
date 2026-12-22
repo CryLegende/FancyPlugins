@@ -6,6 +6,7 @@ import de.oliver.fancyanalytics.logger.properties.StringProperty;
 import de.oliver.fancyanalytics.logger.properties.ThrowableProperty;
 import de.oliver.fancynpcs.api.FancyNpcsPlugin;
 import de.oliver.fancynpcs.api.skins.SkinData;
+import de.oliver.fancynpcs.skins.NetworkSkins;
 import de.oliver.fancynpcs.skins.mineskin.RatelimitException;
 
 import java.net.URI;
@@ -39,12 +40,16 @@ public class MojangAPI {
                     .build();
 
             HttpResponse<String> resp = client.send(request, HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
+            if (resp.statusCode() == 429) {
+                throw new RatelimitException(System.currentTimeMillis() + 1000 * 10); // retry in next run
+            } else if (resp.statusCode() == 204 || resp.statusCode() == 404) {
+                NetworkSkins.missing(uuid, true);
+                logger.info("No Mojang account for " + uuid + ": default skin, not asked again");
+                return null;
+            } else if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
                 logger.warn("Failed to fetch skin from Mojang API for " + uuid + " (status code: " + resp.statusCode() + ")");
                 logger.debug("Body: " + resp.body());
                 return null;
-            } else if (resp.statusCode() == 429) {
-                throw new RatelimitException(System.currentTimeMillis() + 1000 * 10); // retry in next run
             }
 
             RequestResponse response = gson.fromJson(resp.body(), RequestResponse.class);

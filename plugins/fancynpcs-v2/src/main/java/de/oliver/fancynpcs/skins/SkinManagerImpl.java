@@ -88,9 +88,18 @@ public class SkinManagerImpl implements SkinManager, Listener {
 
     @Override
     public SkinData getByUUID(UUID uuid, SkinData.SkinVariant variant) {
+        SkinData network = NetworkSkins.byId(uuid, variant);
+        if (network != null) {
+            return network;
+        }
+
         SkinData cached = tryToGetFromCache(uuid.toString(), variant);
         if (cached != null) {
             return cached;
+        }
+
+        if (NetworkSkins.isOffline(uuid) || NetworkSkins.isMissing(uuid.toString())) {
+            return new SkinData(uuid.toString(), variant);
         }
 
         mojangQueue.add(new SkinGenerationRequest(uuid.toString(), variant));
@@ -103,15 +112,25 @@ public class SkinManagerImpl implements SkinManager, Listener {
 
     @Override
     public SkinData getByUsername(String username, SkinData.SkinVariant variant) throws SkinLoadException {
+        SkinData network = NetworkSkins.byName(username, variant);
+        if (network != null) {
+            return network;
+        }
+
         SkinData cached = tryToGetFromCache(username, variant);
         if (cached != null) {
             return cached;
+        }
+
+        if (NetworkSkins.isMissing(username)) {
+            return new SkinData(username, variant);
         }
 
         UUID uuid = uuidCache.getUUID(username);
         if (uuid == null) {
             uuid = UUIDFetcher.getUUID(username);
             if (uuid == null) {
+                NetworkSkins.missing(username, false);
                 throw new SkinLoadException(SkinLoadException.Reason.INVALID_USERNAME, "(USERNAME = '" + username + "')");
             }
             uuidCache.cacheUUID(username, uuid);
@@ -161,7 +180,10 @@ public class SkinManagerImpl implements SkinManager, Listener {
     @EventHandler
     public void onSkinGenerated(SkinGeneratedEvent event) {
         if (event.getSkin() == null || !event.getSkin().hasTexture()) {
-            FancyNpcs.getInstance().getFancyLogger().error("Generated skin has no texture!");
+            // Already logged where it failed; an id that was just asked is not asked again right away
+            if (SkinUtils.isUUID(event.getId()) && !NetworkSkins.isMissing(event.getId())) {
+                NetworkSkins.missing(event.getId(), false);
+            }
             return;
         }
 
@@ -173,7 +195,7 @@ public class SkinManagerImpl implements SkinManager, Listener {
             String id = skin.getParsedIdentifier();
             if (SkinUtils.isUsername(id)) {
                 UUID uuid = uuidCache.getUUID(id);
-                if (uuid == null) {
+                if (uuid == null && !NetworkSkins.isMissing(id)) {
                     uuid = UUIDFetcher.getUUID(id);
                 }
 

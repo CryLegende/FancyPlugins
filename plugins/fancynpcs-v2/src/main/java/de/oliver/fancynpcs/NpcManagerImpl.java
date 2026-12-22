@@ -289,6 +289,8 @@ public class NpcManagerImpl implements NpcManager {
                     skin = plugin.getSkinManagerImpl().getByIdentifier(skinIdentifier, skinVariant);
                     skin.setIdentifier(skinIdentifier);
                 } catch (final SkinLoadException e) {
+                    // Keep the identifier: without it the npc would be saved without its skin and never get it back
+                    skin = new SkinData(skinIdentifier, skinVariant);
                     logger.error("NPC named '" + name + "' identified by '" + id + "' could not have their skin loaded.");
                     logger.error("  " + e.getReason() + " " + e.getMessage());
                 }
