@@ -6,25 +6,40 @@ import de.oliver.fancynpcs.api.skins.SkinGeneratedEvent;
 import de.oliver.fancynpcs.skins.SkinGenerationQueue;
 import de.oliver.fancynpcs.skins.SkinGenerationRequest;
 import de.oliver.fancynpcs.skins.SkinManagerImpl;
+import de.oliver.fancynpcs.skins.SkinUtils;
 import org.mineskin.data.SkinInfo;
 import org.mineskin.data.Variant;
+import org.mineskin.request.GenerateRequest;
 
-import java.util.LinkedList;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.Map;
 import java.util.Queue;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
 public class MineSkinQueue implements SkinGenerationQueue {
     private static MineSkinQueue INSTANCE;
+    /** Minutes before each new try of a skin that could not be generated. */
+    private static final int[] RETRY_MINUTES = {5, 30, 120, 360};
 
     private final MineSkinAPI api;
     private final Queue<SkinGenerationRequest> queue;
     private ScheduledFuture<?> scheduler;
 
-    private long nextRequestTime = System.currentTimeMillis();
+    private final Map<String, Integer> failures = new ConcurrentHashMap<>();
+    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+    private volatile long nextRequestTime = System.currentTimeMillis();
 
     private MineSkinQueue() {
-        this.queue = new LinkedList<>();
+        this.queue = new ConcurrentLinkedQueue<>();
         this.api = new MineSkinAPI(SkinManagerImpl.EXECUTOR);
 
         run();
@@ -60,11 +75,13 @@ public class MineSkinQueue implements SkinGenerationQueue {
 
         try {
             FancyNpcs.getInstance().getFancyLogger().debug("Fetching skin from MineSkin: " + req.getID());
-            SkinInfo skin = this.api.generateSkin(req.getMineskinRequest());
+            SkinInfo skin = this.api.generateSkin(toMineSkin(req));
             if (skin == null) {
                 this.nextRequestTime = System.currentTimeMillis();
+                retry(req);
                 return;
             }
+            this.failures.remove(req.getID());
 
             SkinData skinData = new SkinData(
                     req.getID(),
@@ -81,6 +98,47 @@ public class MineSkinQueue implements SkinGenerationQueue {
         }
 
         this.nextRequestTime = System.currentTimeMillis();
+    }
+
+    /**
+     * MineSkin often fails to read textures.minecraft.net by itself: the image is downloaded here and uploaded. If that fails
+     * too, the address is sent as before.
+     */
+    private GenerateRequest toMineSkin(SkinGenerationRequest req) {
+        if (!SkinUtils.isTexture(req.getID())) {
+            return req.getMineskinRequest();
+        }
+
+        try {
+            HttpResponse<byte[]> image = this.http.send(
+                    HttpRequest.newBuilder(URI.create(req.getID().replaceFirst("^http:", "https:"))).timeout(Duration.ofSeconds(10)).build(),
+                    HttpResponse.BodyHandlers.ofByteArray()
+            );
+            if (image.statusCode() == 200) {
+                GenerateRequest upload = GenerateRequest.upload(new ByteArrayInputStream(image.body()));
+                upload.variant(Variant.valueOf(req.getVariant().name()));
+                return upload;
+            }
+        } catch (IOException | IllegalArgumentException e) {
+            FancyNpcs.getInstance().getFancyLogger().debug("Could not download " + req.getID() + ": " + e.getMessage());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+
+        return req.getMineskinRequest();
+    }
+
+    /** A skin that could not be generated is asked again later, instead of staying missing until the next start. */
+    private void retry(SkinGenerationRequest req) {
+        int failed = this.failures.merge(req.getID(), 1, Integer::sum);
+        if (failed > RETRY_MINUTES.length) {
+            FancyNpcs.getInstance().getFancyLogger().warn("Skin not generated after " + failed + " tries, asked again at the next start: " + req.getID());
+            return;
+        }
+
+        int minutes = RETRY_MINUTES[failed - 1];
+        FancyNpcs.getInstance().getFancyLogger().warn("Skin not generated, next try in " + minutes + " min: " + req.getID());
+        SkinManagerImpl.EXECUTOR.schedule(() -> this.add(req), minutes, TimeUnit.MINUTES);
     }
 
     @Override

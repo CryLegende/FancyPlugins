@@ -10,6 +10,11 @@ public class SkinUtils {
         return identifier.length() == 36 && identifier.contains("-");
     }
 
+    /** Address of a Mojang texture: its name is the hash of the image, so it always gives the same skin. */
+    public static boolean isTexture(String identifier) {
+        return identifier.startsWith("https://textures.minecraft.net/texture/") || identifier.startsWith("http://textures.minecraft.net/texture/");
+    }
+
     public static boolean isURL(String identifier) {
         return identifier.startsWith("http://") || identifier.startsWith("https://");
     }

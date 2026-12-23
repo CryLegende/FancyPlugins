@@ -2,6 +2,7 @@ package de.oliver.fancynpcs.skins.cache;
 
 import de.oliver.fancyanalytics.logger.properties.ThrowableProperty;
 import de.oliver.fancynpcs.FancyNpcs;
+import de.oliver.fancynpcs.skins.SkinUtils;
 import de.oliver.fancynpcs.api.skins.SkinData;
 import de.oliver.jdb.JDB;
 
@@ -31,7 +32,8 @@ public class SkinCacheFile implements SkinCache {
             return null;
         }
 
-        if (skinCacheData.isExpired()) {
+        // The skin of a Mojang texture never changes: asking for it again every week only risks losing it
+        if (skinCacheData.isExpired() && !SkinUtils.isTexture(identifier)) {
             this.storage.delete("skins/" + b64ID);
             return null;
         }
