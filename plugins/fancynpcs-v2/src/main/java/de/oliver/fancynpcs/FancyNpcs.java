@@ -36,6 +36,7 @@ import de.oliver.fancynpcs.api.skins.SkinManager;
 import de.oliver.fancynpcs.commands.lampCommands.LampCommandManager;
 import de.oliver.fancynpcs.commands.oldCommands.CloudCommandManager;
 import de.oliver.fancynpcs.listeners.*;
+import de.oliver.fancynpcs.skins.NetworkSkins;
 import de.oliver.fancynpcs.skins.SkinManagerImpl;
 import de.oliver.fancynpcs.skins.SkinUtils;
 import de.oliver.fancynpcs.skins.cache.SkinCacheFile;
@@ -321,21 +322,26 @@ public class FancyNpcs extends JavaPlugin implements FancyNpcsPlugin {
                     boolean shouldUpdate = npc.getData().getDisplayName() != null && !npc.getData().getDisplayName().isBlank() && SkinUtils.isPlaceholder(npc.getData().getDisplayName());
 
                     if (npc.getData().getSkinData() != null) {
-                        final String skinID = npc.getData().getSkinData().getIdentifier();
+                        final SkinData current = npc.getData().getSkinData();
+                        final String skinID = current.getIdentifier();
+                        SkinData skinData = null;
                         if (!skinID.isEmpty() && SkinUtils.isPlaceholder(skinID)) {
-                            SkinData skinData;
                             try {
-                                skinData = skinManager.getByIdentifier(skinID, npc.getData().getSkinData().getVariant());
+                                skinData = skinManager.getByIdentifier(skinID, current.getVariant());
                             } catch (final SkinLoadException e) {
                                 // Nobody in this place yet, or a name without a skin: default skin, asked again next time
-                                skinData = new SkinData(skinID, npc.getData().getSkinData().getVariant());
+                                skinData = new SkinData(skinID, current.getVariant());
                             }
                             skinData.setIdentifier(skinID);
-                            // Same skin: nothing to respawn for the players around
-                            if (!skinData.equals(npc.getData().getSkinData())) {
-                                npc.getData().setSkinData(skinData);
-                                shouldUpdate = true;
-                            }
+                        } else if (!skinID.isEmpty()) {
+                            // A player's name: the npc follows the skin this player wears now (in memory, nothing is asked)
+                            skinData = NetworkSkins.current(skinID, current.getVariant());
+                        }
+
+                        // Same look: nothing to respawn for the players around
+                        if (skinData != null && !SkinUtils.isSameLook(skinData, current)) {
+                            npc.getData().setSkinData(skinData);
+                            shouldUpdate = true;
                         }
                     }
 

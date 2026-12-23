@@ -40,6 +40,16 @@ public final class NetworkSkins {
         return find(id.toString(), id, variant);
     }
 
+    /** The skin a player of the network wears now, or null when the identifier is not a known player's name or uuid. */
+    public static SkinData current(String identifier, SkinData.SkinVariant variant) {
+        try {
+            return SkinUtils.isUUID(identifier) ? byId(UUID.fromString(identifier), variant)
+                    : SkinUtils.isUsername(identifier) ? byName(identifier, variant) : null;
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
     private static SkinData find(String identifier, UUID id, SkinData.SkinVariant variant) {
         try {
             Api a = api();
