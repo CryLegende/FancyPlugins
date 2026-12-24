@@ -90,6 +90,14 @@ public class MineSkinQueue implements SkinGenerationQueue {
                     skin.texture().data().signature()
             );
             new SkinGeneratedEvent(req.getID(), skinData).callEvent();
+        } catch (InvalidImageException e) {
+            // The image of a Mojang texture does exist, so that one is worth another try. Any other address is a web page or a
+            // deleted file: the npc keeps the default skin until someone gives it the address of an image.
+            if (SkinUtils.isTexture(req.getID())) {
+                retry(req);
+            } else {
+                FancyNpcs.getInstance().getFancyLogger().warn("This address is not a skin image (web page or deleted file): " + req.getID());
+            }
         } catch (RatelimitException e) {
             this.nextRequestTime = e.getNextRequestTime();
             this.queue.add(req);

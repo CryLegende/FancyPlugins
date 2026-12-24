@@ -59,6 +59,7 @@ public class MineSkinAPI {
             Throwable cause = e.getCause();
             if (cause instanceof MineSkinRequestException requestException) {
                 MineSkinResponse<?> response = requestException.getResponse();
+                String invalidImage = null;
                 for (CodeAndMessage error : response.getErrors()) {
                     if (error.code().equals("rate_limit")) {
                         // TODO use queueResp.getRateLimit().next() instead
@@ -72,6 +73,14 @@ public class MineSkinAPI {
 
                     if (queueResp != null) FancyNpcs.getInstance().getFancyLogger().debug("QueueResp: " + queueResp);
                     if (jobResp != null) FancyNpcs.getInstance().getFancyLogger().debug("JobResp: " + jobResp);
+
+                    if (error.code().startsWith("invalid_image")) {
+                        invalidImage = error.message();
+                    }
+                }
+
+                if (invalidImage != null) {
+                    throw new InvalidImageException(invalidImage);
                 }
             } else if (cause instanceof SocketTimeoutException timeoutException) {
                 FancyNpcs.getInstance().getFancyLogger().warn("Timeout while fetching skin: " + timeoutException.getMessage());
