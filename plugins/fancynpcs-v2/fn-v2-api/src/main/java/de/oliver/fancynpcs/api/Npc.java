@@ -1,5 +1,7 @@
 package de.oliver.fancynpcs.api;
 
+import com.google.common.collect.MapMaker;
+import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import de.oliver.fancynpcs.api.utils.Walls;
 import de.oliver.fancylib.RandomUtils;
@@ -51,6 +53,7 @@ public abstract class Npc {
         this.data = data;
         this.teamName = generateTeamName();
         this.saveToFile = true;
+        BY_WALL_ID.put(wallId, this); // SkyHand
     }
 
     protected String generateLocalName() {
@@ -81,6 +84,7 @@ public abstract class Npc {
     public abstract void remove(Player player);
 
     public void removeForAll() {
+        withdrawn = true; // SkyHand: walls no longer bring it back
         for (Player onlinePlayer : Bukkit.getOnlinePlayers()) {
             remove(onlinePlayer);
         }
@@ -134,6 +138,18 @@ public abstract class Npc {
     public static final Walls WALLS = new Walls(FancyNpcsPlugin.get().getPlugin());
     private static final AtomicInteger NEXT_WALL_ID = new AtomicInteger();
     private final int wallId = NEXT_WALL_ID.incrementAndGet();
+    /** Also those plugins make for themselves, which the manager does not know, for as long as they are used. */
+    private static final ConcurrentMap<Integer, Npc> BY_WALL_ID = new MapMaker().weakValues().makeMap();
+    /** Removed for everyone, and not asked for since. */
+    private volatile boolean withdrawn;
+
+    /** Walls just hid an npc from a player, or are about to let him see it. On the npc thread. */
+    public static void wallsChanged(Player player, int id) {
+        final Npc npc = BY_WALL_ID.get(id);
+        if (npc != null && !npc.withdrawn) {
+            npc.updateVisibility(player);
+        }
+    }
 
     /** The number the walls know it by. */
     public final int getWallId() {
@@ -151,25 +167,28 @@ public abstract class Npc {
     // SkyHand end
 
     public void checkAndUpdateVisibility(Player player) {
-        fancyNpcsPlugin.getNpcThread().submit(() -> {
-            boolean shouldBeVisible = shouldBeVisible(player);
-            boolean wasVisible = isVisibleForPlayer.getOrDefault(player.getUniqueId(), false);
+        withdrawn = false; // SkyHand
+        fancyNpcsPlugin.getNpcThread().submit(() -> updateVisibility(player));
+    }
 
-            if (shouldBeVisible && !wasVisible) {
-                spawn(player);
+    private void updateVisibility(Player player) {
+        boolean shouldBeVisible = shouldBeVisible(player);
+        boolean wasVisible = isVisibleForPlayer.getOrDefault(player.getUniqueId(), false);
 
-                // Respawn the npc to fix visibility issues on Folia
-                if (ServerSoftware.isFolia() && fancyNpcsPlugin.getFeatureFlagConfig().getFeatureFlag("enable-folia-visibility-fix").isEnabled()) {
-                    fancyNpcsPlugin.getNpcThread().schedule(() -> {
-                        remove(player);
-                        spawn(player);
-                    }, 100, TimeUnit.MILLISECONDS);
-                }
+        if (shouldBeVisible && !wasVisible) {
+            spawn(player);
 
-            } else if (!shouldBeVisible && wasVisible) {
-                remove(player);
+            // Respawn the npc to fix visibility issues on Folia
+            if (ServerSoftware.isFolia() && fancyNpcsPlugin.getFeatureFlagConfig().getFeatureFlag("enable-folia-visibility-fix").isEnabled()) {
+                fancyNpcsPlugin.getNpcThread().schedule(() -> {
+                    remove(player);
+                    spawn(player);
+                }, 100, TimeUnit.MILLISECONDS);
             }
-        });
+
+        } else if (!shouldBeVisible && wasVisible) {
+            remove(player);
+        }
     }
 
     public void checkAndUpdateVisibilityForAll() {

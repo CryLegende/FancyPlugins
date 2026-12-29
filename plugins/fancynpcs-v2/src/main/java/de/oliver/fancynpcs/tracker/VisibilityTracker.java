@@ -36,16 +36,8 @@ public class VisibilityTracker implements Runnable {
     /** SkyHand: what walls just hid from a player, or are about to let him see: an npc is there before he turns the corner. */
     private void walls() {
         for (Player player : Bukkit.getOnlinePlayers()) {
-            int[] changes = Npc.WALLS.changes(player);
-            if (changes.length == 0) {
-                continue;
-            }
-            for (Npc npc : FancyNpcs.getInstance().getNpcManagerImpl().getAllNpcs()) {
-                for (int id : changes) {
-                    if (id == npc.getWallId()) {
-                        npc.checkAndUpdateVisibility(player);
-                    }
-                }
+            for (int id : Npc.WALLS.changes(player)) {
+                Npc.wallsChanged(player, id);
             }
         }
     }

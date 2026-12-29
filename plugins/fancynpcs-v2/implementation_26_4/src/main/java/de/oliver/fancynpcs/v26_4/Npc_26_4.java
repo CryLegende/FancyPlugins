@@ -49,6 +49,7 @@ import org.bukkit.craftbukkit.util.CraftNamespacedKey;
 import org.bukkit.entity.Player;
 import org.lushplugins.chatcolorhandler.paper.PaperColor;
 
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 
@@ -83,6 +84,8 @@ public class Npc_26_4 extends Npc {
             isTeamCreated.clear();
         }
     }
+
+    private final Map<UUID, Integer> spawns = new ConcurrentHashMap<>(); // SkyHand: how many times it was, until its player list entry is removed
 
     @Override
     public void spawn(Player player) {
@@ -161,7 +164,13 @@ public class Npc_26_4 extends Npc {
 
         int removeNpcsFromPlayerlistDelay = fancyNpcsPlugin.getFancyNpcConfig().getRemoveNpcsFromPlayerlistDelay();
         if (!data.isShowInTab() && removeNpcsFromPlayerlistDelay > 0) {
+            // SkyHand: walls may have hidden it and brought it back since; its skin is then to be read again
+            final UUID viewer = player.getUniqueId();
+            final int spawns = this.spawns.merge(viewer, 1, Integer::sum);
             fancyNpcsPlugin.getNpcThread().schedule(() -> {
+                if (!this.spawns.remove(viewer, spawns)) {
+                    return;
+                }
                 ClientboundPlayerInfoRemovePacket playerInfoRemovePacket = new ClientboundPlayerInfoRemovePacket(List.of(npc.getUUID()));
                 runOnPlayerScheduler(serverPlayer.getBukkitEntity(), () -> serverPlayer.connection.send(playerInfoRemovePacket));
             }, removeNpcsFromPlayerlistDelay, TimeUnit.MILLISECONDS);
