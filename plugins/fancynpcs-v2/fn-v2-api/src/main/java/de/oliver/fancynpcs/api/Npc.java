@@ -1,5 +1,7 @@
 package de.oliver.fancynpcs.api;
 
+import java.util.concurrent.atomic.AtomicInteger;
+import de.oliver.fancynpcs.api.utils.Walls;
 import de.oliver.fancylib.RandomUtils;
 import de.oliver.fancylib.serverSoftware.ServerSoftware;
 import de.oliver.fancylib.translations.Translator;
@@ -110,17 +112,43 @@ public abstract class Npc {
         }
 
         if (player.getLocation().getWorld() != data.getLocation().getWorld()) {
+            WALLS.forget(player.getUniqueId(), wallId); // SkyHand
             return false;
         }
 
         if (visibilityDistance != Integer.MAX_VALUE && data.getLocation().distanceSquared(player.getLocation()) > visibilityDistance * visibilityDistance) {
+            WALLS.forget(player.getUniqueId(), wallId); // SkyHand
             return false;
         }
 
-        return !fancyNpcsPlugin.getFancyNpcConfig().isSkipInvisibleNpcs()
-                || !data.getAttributes().getOrDefault(INVISIBLE_ATTRIBUTE, "false").equalsIgnoreCase("true")
-                || data.isGlowing() || !data.getEquipment().isEmpty();
+        if (fancyNpcsPlugin.getFancyNpcConfig().isSkipInvisibleNpcs()
+                && data.getAttributes().getOrDefault(INVISIBLE_ATTRIBUTE, "false").equalsIgnoreCase("true")
+                && !data.isGlowing() && data.getEquipment().isEmpty()) {
+            return false;
+        }
+        // SkyHand: an npc walls hide from a player is not sent to him, unless it glows through them
+        return data.isGlowing() || !WALLS.hides(player, wallId, this::drawnBox);
     }
+
+    // SkyHand start: what walls hide
+    public static final Walls WALLS = new Walls(FancyNpcsPlugin.get().getPlugin());
+    private static final AtomicInteger NEXT_WALL_ID = new AtomicInteger();
+    private final int wallId = NEXT_WALL_ID.incrementAndGet();
+
+    /** The number the walls know it by. */
+    public final int getWallId() {
+        return wallId;
+    }
+
+    /** Where it is drawn, whichever way it is turned, with its name above it. */
+    private double[] drawnBox() {
+        final Location at = data.getLocation();
+        final double scale = Math.max(0.1, data.getScale());
+        final double high = Math.max(1.0, getEyeHeight() * 1.25) * scale;
+        final double aside = Math.max(0.6 * scale, high * 0.6);
+        return new double[]{at.getX() - aside, at.getY(), at.getZ() - aside, at.getX() + aside, at.getY() + high + 0.6, at.getZ() + aside};
+    }
+    // SkyHand end
 
     public void checkAndUpdateVisibility(Player player) {
         fancyNpcsPlugin.getNpcThread().submit(() -> {
@@ -159,6 +187,7 @@ public abstract class Npc {
     }
 
     public void updateForAll(boolean swingArm) {
+        WALLS.forget(wallId); // SkyHand: it may be elsewhere, or larger
         for (Player onlinePlayer : Bukkit.getOnlinePlayers()) {
             update(onlinePlayer, swingArm);
         }
@@ -175,6 +204,7 @@ public abstract class Npc {
     }
 
     public void moveForAll(boolean swingArm) {
+        WALLS.forget(wallId); // SkyHand
         for (Player onlinePlayer : Bukkit.getOnlinePlayers()) {
             move(onlinePlayer, swingArm);
         }
